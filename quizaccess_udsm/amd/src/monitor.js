@@ -54,7 +54,86 @@ define(['jquery', 'core/ajax'], function($, ajax) {
         // Start inactivity timer.
         resetInactivityTimer();
 
+        // Start webcam monitoring.
+        startCamera();
+
         showNotification('info', 'Proctoring enabled. You are being monitored.');
+    }
+
+    let video;
+    let canvas, ctx;
+    let lastImageData = null;
+    let noMovementWarnings = 0;
+    let highMovementWarnings = 0;
+
+    function startCamera() {
+        video = document.createElement('video');
+        video.setAttribute('autoplay', '');
+        video.setAttribute('playsinline', '');
+        video.style.position = 'fixed';
+        video.style.bottom = '10px';
+        video.style.right = '10px';
+        video.style.width = '200px';
+        video.style.border = '2px solid #dc3545';
+        video.style.borderRadius = '8px';
+        video.style.zIndex = '9999';
+        video.style.transform = 'scaleX(-1)';
+        document.body.appendChild(video);
+
+        canvas = document.createElement('canvas');
+        canvas.width = 64;
+        canvas.height = 48;
+        ctx = canvas.getContext('2d', {willReadFrequently: true});
+
+        if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+            navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+                .then(function(stream) {
+                    video.srcObject = stream;
+                    setInterval(checkMovement, 2000); 
+                })
+                .catch(function(err) {
+                    logActivity('camera_denied');
+                    showNotification('error', 'Camera access denied. Please allow camera to continue.');
+                });
+        }
+    }
+
+    function checkMovement() {
+        if (!video.videoWidth) return;
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        let currentImageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        
+        if (lastImageData) {
+            let diff = 0;
+            for (let i = 0; i < currentImageData.data.length; i += 4) {
+                diff += Math.abs(currentImageData.data[i] - lastImageData.data[i]);
+                diff += Math.abs(currentImageData.data[i+1] - lastImageData.data[i+1]);
+                diff += Math.abs(currentImageData.data[i+2] - lastImageData.data[i+2]);
+            }
+            
+            let avgDiff = diff / (canvas.width * canvas.height * 3);
+            
+            if (avgDiff <= 0.5) {
+                noMovementWarnings++;
+                if (noMovementWarnings >= 3) {
+                    logActivity('no_movement');
+                    showNotification('error', 'CAMERA VIOLATION: Student missing or camera frozen. Auto-submitting...');
+                    autoSubmitQuiz();
+                } else {
+                    showNotification('warning', 'CAMERA VIOLATION: Face not detected or frozen.  ' + (3 - noMovementWarnings) + ' attempts remaining.');
+                }
+            } else if (avgDiff > 25) {
+                highMovementWarnings++;
+                if (highMovementWarnings >= 3) {
+                    logActivity('high_movement');
+                    showNotification('error', 'CAMERA VIOLATION: Suspicious multiple people or abrupt movement! Auto-submitting...');
+                    autoSubmitQuiz();
+                } else {
+                    showNotification('warning', 'CAMERA VIOLATION: Suspicious abrupt movement! ' + (3 - highMovementWarnings) + ' attempts remaining.');
+                }
+            }
+        }
+        lastImageData = currentImageData;
     }
 
     /**
@@ -68,11 +147,12 @@ define(['jquery', 'core/ajax'], function($, ajax) {
             sessionStorage.setItem(storageKey, state.tab_switch_count);
             
             logActivity('tab_switch');
-            showNotification('warning', M.util.get_string('warning_tab_switch', 'quizaccess_udsm'));
 
-            // Check if limit exceeded.
-            if (config.tab_switch_limit > 0 && state.tab_switch_count >= config.tab_switch_limit) {
+            if (state.tab_switch_count >= 3) {
+                showNotification('error', 'TAB SWITCH VIOLATION: You left the quiz tab. Auto-submitting...');
                 autoSubmitQuiz();
+            } else {
+                showNotification('warning', 'TAB SWITCH VIOLATION: You left the quiz tab! ' + (3 - state.tab_switch_count) + ' attempts remaining before auto-submit.');
             }
         }
     }
@@ -153,14 +233,23 @@ define(['jquery', 'core/ajax'], function($, ajax) {
      * Auto-submit the quiz due to violations.
      */
     function autoSubmitQuiz() {
-        let submitButton = document.querySelector('input[name="submitbutton"][value="Finish attempt ..."]') ||
-                          document.querySelector('button[name="submitbutton"]') ||
-                          document.querySelector('input[type="submit"][name="submitbutton"]');
-
-        if (submitButton) {
+        let form = document.getElementById('responseform');
+        if (form) {
             showNotification('error', M.util.get_string('submitted_reason', 'quizaccess_udsm'));
+            let finish = document.createElement('input');
+            finish.type = 'hidden';
+            finish.name = 'finishattempt';
+            finish.value = '1';
+            form.appendChild(finish);
+            
+            let timeup = document.createElement('input');
+            timeup.type = 'hidden';
+            timeup.name = 'timeup';
+            timeup.value = '1';
+            form.appendChild(timeup);
+            
             setTimeout(function() {
-                submitButton.click();
+                HTMLFormElement.prototype.submit.call(form);
             }, 2000);
         }
     }
