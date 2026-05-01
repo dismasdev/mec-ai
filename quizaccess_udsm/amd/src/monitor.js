@@ -17,9 +17,10 @@ define(['jquery', 'core/ajax'], function($, ajax) {
     };
 
     let state = {
-        tab_switch_count: parseInt(sessionStorage.getItem('udsm_tab_switch_count') || '0', 10),
+        tab_switch_count: 0,
         warned: false,
         inactivity_timeout: null,
+        is_unloading: false
     };
 
     /**
@@ -30,8 +31,17 @@ define(['jquery', 'core/ajax'], function($, ajax) {
     function init(cfg) {
         config = cfg;
 
+        // Restore tab switch count from session storage for this specific attempt.
+        let storageKey = 'udsm_tab_switch_count_' + config.attemptid;
+        state.tab_switch_count = parseInt(sessionStorage.getItem(storageKey) || '0', 10);
+
         // Track page visibility changes (tab switching).
         document.addEventListener('visibilitychange', handleVisibilityChange);
+
+        // Track when the user is simply navigating to the next page so we don't count it as a tab switch.
+        window.addEventListener('beforeunload', function() {
+            state.is_unloading = true;
+        });
 
         // Track window focus changes.
         window.addEventListener('blur', handleWindowBlur);
@@ -51,9 +61,12 @@ define(['jquery', 'core/ajax'], function($, ajax) {
      * Handle visibility change (tab switching).
      */
     function handleVisibilityChange() {
-        if (document.hidden) {
+        if (document.hidden && !state.is_unloading) {
             state.tab_switch_count++;
-            sessionStorage.setItem('udsm_tab_switch_count', state.tab_switch_count);
+            
+            let storageKey = 'udsm_tab_switch_count_' + config.attemptid;
+            sessionStorage.setItem(storageKey, state.tab_switch_count);
+            
             logActivity('tab_switch');
             showNotification('warning', M.util.get_string('warning_tab_switch', 'quizaccess_udsm'));
 
