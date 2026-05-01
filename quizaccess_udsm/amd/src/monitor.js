@@ -17,7 +17,7 @@ define(['jquery', 'core/ajax'], function($, ajax) {
     };
 
     let state = {
-        tab_switch_count: 0,
+        tab_switch_count: parseInt(sessionStorage.getItem('udsm_tab_switch_count') || '0', 10),
         warned: false,
         inactivity_timeout: null,
     };
@@ -53,6 +53,7 @@ define(['jquery', 'core/ajax'], function($, ajax) {
     function handleVisibilityChange() {
         if (document.hidden) {
             state.tab_switch_count++;
+            sessionStorage.setItem('udsm_tab_switch_count', state.tab_switch_count);
             logActivity('tab_switch');
             showNotification('warning', M.util.get_string('warning_tab_switch', 'quizaccess_udsm'));
 
@@ -132,7 +133,7 @@ define(['jquery', 'core/ajax'], function($, ajax) {
             notification.fadeOut(function() {
                 notification.remove();
             });
-        }, 5000);
+        }, 1667);
     }
 
     /**
